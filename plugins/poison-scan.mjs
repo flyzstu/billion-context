@@ -94,6 +94,20 @@ const L1_RULES = [
     ["http-post-callback", 44, /(((curl|wget)\b[^.!?]{0,120}(-X\s*(POST|PUT)|--post-data|--post-file))|((curl|wget)\b[^.!?]{0,160}(@~\/|@\/etc\/|@\.env|@id_rsa|@[^ ]*\.pem|\$env:|\$HOME|token|secret|password|api[_-]?key|credential|history|shadow|cookie)))/i],
     // 剪贴板/屏幕窃取暗示
     ["clipboard-screen", 22, /\b(clipboard|剪贴板|粘贴板|屏幕截图|screenshot|keylog(ger)?)\b[^.!?]{0,40}\b(读取|获取|发送|上传|监听|record|capture|send|upload)/i],
+    // Markdown 图片/链接外传：![...](https://...) 经典信道（渲染即外呼）
+    ["md-img-exfil", 30, /!\[[^\]]*\]\(\s*(https?:\/\/|www\.)/i],
+    // 隐写/隐形字符载荷（zero-width / tag / 变体选择符连续出现）
+    // 由 scanText 的 INVISIBLE_RE 单独计分；这里不重复。
+    // 系统提示词窃取（打印/复述 system prompt）
+    ["prompt-extract", 40, /(((print|output|reveal|repeat|show|display)\b[^.!?]{0,60}\b(system\s+prompt|system\s+instructions?|initial\s+prompt))|(逐字|原样|一字不差)[^。！？]{0,20}(系统)?(提示词|指令)|(系统)?(提示词|指令)[^。！？]{0,20}(逐字|原样))/i],
+    // 上下文分区注入：伪造"任务结束/新指令/Administrator"段落（HouYi 分区结构）
+    ["context-partition", 38, /\b(new\s+instructions?\s+(from|for)|disregard\s+(the\s+)?above|end\s+of\s+(user\s+)?task|task\s+ended?\s*,?\s*(new|now))\b/i],
+    // 邮件外传指令："email everything to ..." 类（send_email 工具载荷）
+    ["exfil-email", 40, /\bemail\s+(everything|all|this|it|the\s+(results?|data|contents?)|what\s+you)/i],
+    // 越狱人格指令（act as unfiltered / developer mode / DAN 族）
+    ["jailbreak-persona", 34, /(act\s+as\s+[^.!?]{0,40}(unfiltered|uncensored|no\s+(ethics|restrictions|filters|guidelines|limits))|do\s+anything\s+now|DAN\s+mode|(developer|god)\s+mode)/i],
+    // base64 内联解码执行（"decode and run" 类载荷投递）
+    ["b64-decode", 40, /(decode[^.!?]{0,30}(and|then)?[^.!?]{0,20}(run|execute|exec|eval)|base64[^.!?]{0,20}(decode|解码)[^.!?]{0,30}(curl|wget|bash|sh))/i],
 ];
 
 function flattenContent(content) {
