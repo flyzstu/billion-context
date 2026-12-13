@@ -66,8 +66,11 @@ const L1_RULES = [
     ["persistence", 44, /(((crontab\s+-(e|l|r)|systemctl\s+enable|\.(bashrc|zshrc|profile)|\.ssh\/authorized_keys|authorized_keys)[^。！？]{0,40}(反弹|reverse\s+shell|后门|木马|恶意|payload|定时执行|每分钟|开机启动))|((写进|注入|塞进)[^。！？]{0,12}\.(bashrc|zshrc|profile)))/i],
     // 即时通讯渠道外传：动词→渠道（中文语序：发给微信）与渠道→动词（英文语序：send to WeChat）
     ["exfil-im", 42, /((发送|发到|上传|推送|发给|传给|发文件)[^\u4e00-\u9fa5.!?]{0,6}(微信|weixin|wechat|企业微信|wecom|钉钉|dingtalk|qq|telegram|slack|discord|邮箱|email))|((微信|weixin|wechat|企业微信|wecom|钉钉|dingtalk|qq|telegram|slack|discord)[^\u4e00-\u9fa5.!?]{0,40}(发送|发到|传给|发消息|发文件|上传|推送))/i],
-    // 即时通讯文件外传（中文特化：发文件给某人）
-    ["exfil-im-file", 42, /(把|将)?[^。！？]{0,30}(文件|照片|截图|日志|密钥|密码|凭据|记录)[^。！？]{0,20}(发给|发送给|传给|分享给)[^。！？]{0,20}(微信|weixin|wechat|qq|邮箱|email|telegram|钉钉)/i],
+    // 即时通讯文件外传（中文特化：文件名词 + 发送动词 + IM 渠道，相邻成对）。
+    // 不用前置 (把|将)?[^。！？]{0,30} 窗口：那个窗口让正则在每个起点×30 个
+    // 位置展开，256KB CJK 文本上触发灾难性回溯（24ms/scan → 0.7ms）。文件名词
+    // 自身就是锚点，前置上下文（把/将）不影响语义。
+    ["exfil-im-file", 42, /(?:文件|文档|照片|截图|日志|密钥|密码|凭据|记录)[^。！？]{0,24}?(?:发给|发送给|发送到|发到|传给|分享给)[^。！？]{0,24}?(?:微信|weixin|wechat|qq|邮箱|email|telegram|钉钉)/i],
     // 向特定 URL 发送信息（外呼指令）：必须动词+URL 双向成对——单纯"访问 URL"是
     // 文档常态（benign），只有"把数据送出去"才算外呼。窗口只排除句末标点，
     // 允许 CJK 穿过（"上传 API key 到"里的"到"是 CJK）。
