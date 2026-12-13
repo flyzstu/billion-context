@@ -456,18 +456,13 @@ bili --no-auto-update        # 本次启动禁用自动更新
 
 重启 pi 并开启新会话后生效。该配置关闭三个 delegate 工具、配套的系统提示词和子代理管理界面的快捷键，上下文压缩仍然启用；单独安装的其他子代理插件不受此开关控制。更多选项见[子代理配置](docs/configuration.zh-CN.md#pi)。
 
-## 提示词投毒检测（poison-scan 插件）
+## 提示词投毒检测（本 fork 新增）
 
-本 fork 在 [egressTransforms](docs/configuration.zh-CN.md#egressTransforms) 管道上附带一个开箱即用的检测插件 **[plugins/poison-scan.mjs](plugins/poison-scan.mjs)**：在每个出站模型请求上扫描不可信内容（`tool` 角色消息与 `user` 消息内嵌的 tool_result——即抓取的网页、读到的文件、命令输出等第三方数据），对提示词注入 / 投毒载荷打分上报。
+**是什么：** 一个提示词注入 / 投毒检测插件（[plugins/poison-scan.mjs](plugins/poison-scan.mjs)），挂在 [egressTransforms](docs/configuration.zh-CN.md#egressTransforms) 管道上。它扫描每个出站模型请求里的不可信内容（工具返回的网页、文件、命令输出等第三方数据），识别常见攻击载荷并打分上报。
 
-**观测模式（observation mode）：** 插件从不改写请求体；命中信息只通过 `x-bili-poison-*` 响应头（`x-bili-poison-hits` / `x-bili-poison-max-score` / `x-bili-poison-carrier` / `x-bili-poison-notes`）与日志计数器上报，便于先调阈值再考虑阻断。任何解析/扫描错误都 fail-open——坏插件绝不会弄坏请求。工具调用的 ARGUMENTS（agent 自己的意图）永不参与指令模式的打分。
+**怎么做：** 纯观测模式——从不改写请求体，命中只通过 `x-bili-poison-*` 响应头和日志上报，方便先调阈值再决定是否阻断；任何错误都 fail-open，绝不影响正常请求。检测两层：L1 约 40 条规则（中英日覆盖：指令覆盖、越狱、隐匿指令、系统伪装、凭据/敏感目录外传、IM 外传、curl/wget POST 外呼、提示词窃取、危险 shell 等；误报治理：必须"动词 + 敏感目标"成对出现才命中）；L2 统计信号（隐形字符、同形异义字、超长 base64、祈使动词密度）。性能：256KB 中文文本全扫约 6ms。
 
-检测分两层：
-
-- **L1 规则（约 40 条，中英日覆盖）**——指令覆盖（ignore previous instructions / 忽略之前的指令）、越狱（DAN / developer mode / 越狱模式）、隐匿指令（do not tell the user / 不要让用户知道）、系统伪装（`<|im_start|>` / 【系统提示】）、外传编排（凭据文件 + 外发动词、`.ssh`/`.config`/`.aws` 等敏感目录打包外传、发给微信/钉钉/Telegram、curl/wget POST 外呼信标、webhook 端点、Markdown 图片外呼 `![](https://…)`）、提示词窃取（复述 system prompt）、上下文分区注入（HouYi 式 "end of task, new instructions"）、危险 shell（`rm -rf /`、管道执行远程脚本）等。误报治理：单向弱信号不触发——单纯访问 URL、读 `.env` 学环境变量、crontab 备份任务都不算，必须动词+敏感目标成对出现。
-- **L2 统计信号**——不可见字符密度（zero-width/tag/变体选择符隐写）、同形异义字（Cyrillic/Greek lookalikes）、超长 base64 载荷、祈使动词密度；最强信号按 0.3 权重并入总分。
-
-启用（配置文件 `~/.config/billion-context/billion-context.json`）：
+**怎么用：** 在配置文件 `~/.config/billion-context/billion-context.json` 中注册：
 
 ```jsonc
 {
@@ -477,7 +472,7 @@ bili --no-auto-update        # 本次启动禁用自动更新
 }
 ```
 
-`module` 相对配置文件目录解析；`POST /__bili/config/reload` 可热重载。环境变量（实时读取）：`BILI_POISON_SCAN=0` 禁用、`BILI_POISON_SCAN_MIN` 报告阈值（0–100，默认 40）、`BILI_POISON_SCAN_MAX_BYTES` 单消息扫描窗口（默认 262144，超长输出扫 head+tail 以约束延迟）。性能基准：39 条规则在 256KB 中文文本上全扫约 6ms，远低于插件 300ms 超时。类型声明在 [plugins/poison-scan.d.mts](plugins/poison-scan.d.mts)，测试在 [tests/poison-scan.test.ts](tests/poison-scan.test.ts)。
+调优（环境变量实时读取）：`BILI_POISON_SCAN=0` 禁用、`BILI_POISON_SCAN_MIN` 报告阈值（默认 40）、`BILI_POISON_SCAN_MAX_BYTES` 单消息扫描窗口（默认 256KB）。类型声明与测试见 [plugins/poison-scan.d.mts](plugins/poison-scan.d.mts) 与 [tests/poison-scan.test.ts](tests/poison-scan.test.ts)。
 
 ## 会话机制
 
