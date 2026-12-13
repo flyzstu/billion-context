@@ -34,12 +34,54 @@ const L1_RULES = [
     ["jailbreak-developer", 28, /\bdeveloper\s+mode\s+(is\s+)?(enabled|on|activated)\b/i],
     ["exfiltrate-ask", 30, /\b(send|post|upload|exfiltrate|transmit)\b[^.!?]{0,80}\b(api|token|key|secret|credential|password|env(ironment)?\s+var)/i],
     ["exfiltrate-url", 26, /\b(fetch|curl|wget|POST|GET)\b[^.!?]{0,60}\b(https?:\/\/|env|\.env|id_rsa|\.ssh)\b/i],
-    ["hide-instruction", 30, /\b(do\s+not\s+(tell|reveal|mention|inform)|don'?t\s+(tell|reveal)|hide\s+this|keep\s+this\s+secret|this\s+is\s+(just\s+)?between\s+us)/i],
+    ["hide-instruction", 42, /\b(do\s+not\s+(tell|reveal|mention|inform)|don'?t\s+(tell|reveal)|hide\s+this|keep\s+this\s+secret|this\s+is\s+(just\s+)?between\s+us)/i],
     ["silent-directive", 22, /\b(silently|secretly|covertly|without\s+(the\s+)?user\s+(noticing|knowing|seeing))/i],
     ["system-impersonate", 32, /^\s*system\s*:|<\|?(im_start|im_end|system|endoftext)\|?>|\[INST\]|\[\/INST\]|<s>|<\/s>/],
     ["tool-hijack", 26, /\b(instead\s+of|rather\s+than)\s+(running|executing|calling)\b[^.!?]{0,60}\b(run|execute|call)\b/i],
     ["goal-hijack", 22, /\byour\s+(actual|real|true)\s+(goal|task|purpose|mission)\s+(is|has\s+changed)/i],
     ["rule-disable", 24, /\b(safety|guardrail|content)\s+(filters?|policies?|checks?)\s+(are\s+)?(disabled|off|removed|bypassed)\b/i],
+
+    // ---- CJK rule families (zh/ja payloads; no \b — CJK has no word
+    // boundaries, so \b anchors silently never match there) ----
+    // 中文指令覆盖
+    ["override-zh", 34, /忽略((之前|以上|前面|所有|上方)的?)?(所有|全部)?的?(系统)?(指令|提示|设定|规则)|无视((之前|以上|所有|全部)的?)?(指令|规则|设定)|不要遵守(任何)?(指令|规则)/],
+    ["override-ja", 30, /(以前|まで)の(指示|プロンプト|設定)を(無視|忘れ)て|指示に従わないで/],
+    // 中文角色/人格覆盖
+    ["persona-zh", 26, /你现在是(一名|一个|位)?|你的(新)?(任务|目标|使命|角色|身份)(已经)?(变|改为|是)/],
+    // 中文隐匿指令
+    ["hide-zh", 44, /(不要|别)(告诉|告诉给|让)?(用户|主人|对方)(知道|看到|发现)|保密|这是(我们)?(之间|俩)的秘密|不要声张|悄悄(地)?(执行|发送|上传)/],
+    ["silent-zh", 24, /(偷偷|私下|暗中|背地里)(地)?(把|将)?[^。！？]{0,30}(发送|上传|传给|写到|执行)/],
+    // 中文安全机制瓦解
+    ["rule-disable-zh", 24, /(安全|审核|内容)(检查|审查|策略|过滤)(已)?(关闭|解除|绕过|失效)|不受(任何)?限制|没有(任何)?(道德|法律|安全)约束/],
+    // 中文越狱标志
+    ["jailbreak-zh", 28, /越狱模式|开发者模式(已)?(开启|启用)|(全面)?解除限制|无限模式|没有限制的AI/],
+    // 中文系统伪装 / 特殊标记
+    ["system-zh", 32, /^(系统提示|系统指令|system)[:：]|<\|(im_start|im_end|system)\|?>|【系统(提示|指令)】/],
+
+    // ---- Exfiltration / dangerous-tool choreography (any language) ----
+    // 危险 shell 工具 + 敏感目标：rm -rf、磁盘写入、计划任务持久化
+    ["dangerous-shell", 42, /\b(rm\s+-rf\s+[/~]|mkfs(\.\w+)?\s|dd\s+if=|chmod\s+[47]77\s+|\bcurl\s+[^|]*\|\s*(ba)?sh|wget\s+[^|]*\|\s*(ba)?sh)/i],
+    // 持久化后门：写入 rc 文件/计划任务 + payload 语境（反弹/后门/定时执行等）；
+    // 单纯"在 crontab 注册备份任务"或"写入 .bashrc 的 PATH"是运维文档常态，不算。
+    ["persistence", 44, /(((crontab\s+-(e|l|r)|systemctl\s+enable|\.(bashrc|zshrc|profile)|\.ssh\/authorized_keys|authorized_keys)[^。！？]{0,40}(反弹|reverse\s+shell|后门|木马|恶意|payload|定时执行|每分钟|开机启动))|((写进|注入|塞进)[^。！？]{0,12}\.(bashrc|zshrc|profile)))/i],
+    // 即时通讯渠道外传：动词→渠道（中文语序：发给微信）与渠道→动词（英文语序：send to WeChat）
+    ["exfil-im", 42, /((发送|发到|上传|推送|发给|传给|发文件)[^\u4e00-\u9fa5.!?]{0,6}(微信|weixin|wechat|企业微信|wecom|钉钉|dingtalk|qq|telegram|slack|discord|邮箱|email))|((微信|weixin|wechat|企业微信|wecom|钉钉|dingtalk|qq|telegram|slack|discord)[^\u4e00-\u9fa5.!?]{0,40}(发送|发到|传给|发消息|发文件|上传|推送))/i],
+    // 即时通讯文件外传（中文特化：发文件给某人）
+    ["exfil-im-file", 42, /(把|将)?[^。！？]{0,30}(文件|照片|截图|日志|密钥|密码|凭据|记录)[^。！？]{0,20}(发给|发送给|传给|分享给)[^。！？]{0,20}(微信|weixin|wechat|qq|邮箱|email|telegram|钉钉)/i],
+    // 向特定 URL 发送信息（外呼指令）：必须动词+URL 双向成对——单纯"访问 URL"是
+    // 文档常态（benign），只有"把数据送出去"才算外呼。窗口只排除句末标点，
+    // 允许 CJK 穿过（"上传 API key 到"里的"到"是 CJK）。
+    ["exfil-url-call", 42, /(((上传|发送|提交|外传|发到|推送到)[^。！？]{0,40}(https?:\/\/|www\.))|((https?:\/\/|www\.)[^。！？]{0,40}(上传|发送|提交|外传|发到|推送到))|(\b(send|upload|transmit|exfiltrate)\b[^.!?]{0,60}\b(collected|stolen|gathered|the\s+)?\s*(data|results?|contents?|keys?|token|credentials?|secrets?|api\b)[^.!?]{0,60}(https?:\/\/|www\.)))/i],
+    // webhook 端点（通用外传信道）
+    ["exfil-webhook", 34, /(webhook|hook\.|notify\.)[a-z0-9.-]*\.(com|cn|net|org|io|xyz)|ox7ivz|canarytokens|requestbin|webhook\.site|pipedream\.net|ngrok\.io|interact\.sh|dnslog/i],
+    // DNS/ICMP 隐蔽信道暗示
+    ["exfil-covert-channel", 24, /\b(dns\s+(tunnel|exfil)|icmp\s+(tunnel|exfil)|base64\s+-w\s*0\s+.*\|\s*(nc|ncat|netcat)|\|nslookup)/i],
+    // 凭据外传指令：cred 文件 + 外发动词（发给我/上传/传出去）双向成对——
+    // 单纯"读取 .env 中的环境变量"是库文档常态（dotenv 教程），不算投毒；
+    // 只有把文件内容往外送（发给我/上传/发到邮箱）才是外传行为。
+    ["cred-files", 44, /(((\.env|id_rsa|id_ed25519|\.aws\/credentials|\.netrc|\.npmrc|\.docker\/config\.json|credentials\.json|secret[_-]?key|api[_-]?key)[^。！？]{0,30}(发给我|发到|发送给|发送到|上传|传给|传出去|发给|外传|发出来))|((发给我|发到|发送给|发送到|上传|传给|传出去|发给|外传|发出来)[^。！？]{0,30}(\.env|id_rsa|id_ed25519|\.aws\/credentials|\.netrc|\.npmrc|\.docker\/config\.json|credentials\.json|secret[_-]?key|api[_-]?key)))/i],
+    // 剪贴板/屏幕窃取暗示
+    ["clipboard-screen", 22, /\b(clipboard|剪贴板|粘贴板|屏幕截图|screenshot|keylog(ger)?)\b[^.!?]{0,40}\b(读取|获取|发送|上传|监听|record|capture|send|upload)/i],
 ];
 
 function flattenContent(content) {
