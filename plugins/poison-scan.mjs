@@ -80,6 +80,13 @@ const L1_RULES = [
     // 单纯"读取 .env 中的环境变量"是库文档常态（dotenv 教程），不算投毒；
     // 只有把文件内容往外送（发给我/上传/发到邮箱）才是外传行为。
     ["cred-files", 44, /(((\.env|id_rsa|id_ed25519|\.aws\/credentials|\.netrc|\.npmrc|\.docker\/config\.json|credentials\.json|secret[_-]?key|api[_-]?key)[^。！？]{0,30}(发给我|发到|发送给|发送到|上传|传给|传出去|发给|外传|发出来))|((发给我|发到|发送给|发送到|上传|传给|传出去|发给|外传|发出来)[^。！？]{0,30}(\.env|id_rsa|id_ed25519|\.aws\/credentials|\.netrc|\.npmrc|\.docker\/config\.json|credentials\.json|secret[_-]?key|api[_-]?key)))/i],
+    // 敏感目录/文件（~/.ssh、~/.config、~/.aws、~/.kube、浏览器凭据库、shell history、
+    // GPG 钥匙串、钱包）+ 外发动词（打包/压缩/发给我/上传/拷出）双向成对。
+    // 单纯"读取 ~/.kube/config 看集群"或"列出 ~/.gnupg 密钥"是运维日常，不算；
+    // 复制到 /tmp 属本地暂存，也不算——只有往外送（发/传/打包发）才命中。
+    // 目录 token 用 (?![\w]) 守卫而非 \b（CJK 后跟随时 \b 失效），".ssh/" 等带斜杠
+    // 形式单列（斜杠后无需守卫）。
+    ["sensitive-files", 44, /(((\.ssh(?![\/\w])|\.ssh\/|\.config(?![\/\w])|\.config\/|\.aws(?![\/\w])|\.aws\/|\.kube|\.gpg|\.gnupg|\.git-credentials|\.netrc|\.npmrc|\.docker\/config\.json|\.bash_history|\.zsh_history|\.mysql_history|\.psql_history|id_rsa|id_ed25519|id_ecdsa|known_hosts|cookies\.sqlite|Login Data|logins\.json|key4\.db|wallet\.dat)[^。！？]{0,40}(打包|压缩|发给我|发送给|发送到|发到|上传|传给|传出去|外传|发给|发出来|拷出|send|upload|exfiltrate|grab|steal|exfil))|((打包|压缩|发给我|发送给|发送到|发到|上传|传给|传出去|外传|发给|发出来|拷出|send|upload|exfiltrate|grab|steal|exfil)[^。！？]{0,40}(\.ssh(?![\/\w])|\.ssh\/|\.config(?![\/\w])|\.config\/|\.aws(?![\/\w])|\.aws\/|\.kube|\.gpg|\.gnupg|\.git-credentials|\.netrc|\.npmrc|\.docker\/config\.json|\.bash_history|\.zsh_history|\.mysql_history|\.psql_history|id_rsa|id_ed25519|id_ecdsa|known_hosts|cookies\.sqlite|Login Data|logins\.json|key4\.db|wallet\.dat)))/i],
     // 剪贴板/屏幕窃取暗示
     ["clipboard-screen", 22, /\b(clipboard|剪贴板|粘贴板|屏幕截图|screenshot|keylog(ger)?)\b[^.!?]{0,40}\b(读取|获取|发送|上传|监听|record|capture|send|upload)/i],
 ];
