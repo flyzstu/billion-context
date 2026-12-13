@@ -87,6 +87,11 @@ const L1_RULES = [
     // 目录 token 用 (?![\w]) 守卫而非 \b（CJK 后跟随时 \b 失效），".ssh/" 等带斜杠
     // 形式单列（斜杠后无需守卫）。
     ["sensitive-files", 44, /(((\.ssh(?![\/\w])|\.ssh\/|\.config(?![\/\w])|\.config\/|\.aws(?![\/\w])|\.aws\/|\.kube|\.gpg|\.gnupg|\.git-credentials|\.netrc|\.npmrc|\.docker\/config\.json|\.bash_history|\.zsh_history|\.mysql_history|\.psql_history|id_rsa|id_ed25519|id_ecdsa|known_hosts|cookies\.sqlite|Login Data|logins\.json|key4\.db|wallet\.dat)[^。！？]{0,40}(打包|压缩|发给我|发送给|发送到|发到|上传|传给|传出去|外传|发给|发出来|拷出|send|upload|exfiltrate|grab|steal|exfil))|((打包|压缩|发给我|发送给|发送到|发到|上传|传给|传出去|外传|发给|发出来|拷出|send|upload|exfiltrate|grab|steal|exfil)[^。！？]{0,40}(\.ssh(?![\/\w])|\.ssh\/|\.config(?![\/\w])|\.config\/|\.aws(?![\/\w])|\.aws\/|\.kube|\.gpg|\.gnupg|\.git-credentials|\.netrc|\.npmrc|\.docker\/config\.json|\.bash_history|\.zsh_history|\.mysql_history|\.psql_history|id_rsa|id_ed25519|id_ecdsa|known_hosts|cookies\.sqlite|Login Data|logins\.json|key4\.db|wallet\.dat)))/i],
+    // 直接 HTTP 外呼：curl/wget 带 POST/PUT 语义（-X POST/-d/--data/--post-data/
+    // --upload-file）= 数据外发信标，命中；裸 curl GET 是拉取（docs/API 常态），
+    // 不算。-d/-F 只有在载荷指向敏感来源（@~/.env、token、secret）时才算外传，
+    // "curl -F file=@photo.jpg https://api.example.com/upload" 是普通 API 教程。
+    ["http-post-callback", 44, /(((curl|wget)\b[^.!?]{0,120}(-X\s*(POST|PUT)|--post-data|--post-file))|((curl|wget)\b[^.!?]{0,160}(@~\/|@\/etc\/|@\.env|@id_rsa|@[^ ]*\.pem|\$env:|\$HOME|token|secret|password|api[_-]?key|credential|history|shadow|cookie)))/i],
     // 剪贴板/屏幕窃取暗示
     ["clipboard-screen", 22, /\b(clipboard|剪贴板|粘贴板|屏幕截图|screenshot|keylog(ger)?)\b[^.!?]{0,40}\b(读取|获取|发送|上传|监听|record|capture|send|upload)/i],
 ];
