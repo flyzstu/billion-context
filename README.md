@@ -617,6 +617,29 @@ To disable the built-in subagents while keeping context compression, merge this 
 
 Restart pi and start a new session for the change to take effect. This disables the three delegate tools, their system-prompt section, and the fleet keyboard shortcut; context compression remains enabled. It does not disable independently installed subagent plugins. More options: [subagent configuration](docs/configuration.md#pi).
 
+## Prompt-injection detection (poison-scan plugin)
+
+This fork ships a ready-made detection plugin, **[plugins/poison-scan.mjs](plugins/poison-scan.mjs)**, on the [egressTransforms](docs/configuration.md#egressTransforms) pipeline: on every outbound model request it scans UNTRUSTED content (`tool`-role messages and tool_result parts embedded in `user` messages — fetched web pages, file reads, command output) and scores it for prompt-injection / poisoning payloads.
+
+**Observation mode:** the plugin never rewrites the body; findings ride the `x-bili-poison-*` response headers (`x-bili-poison-hits` / `x-bili-poison-max-score` / `x-bili-poison-carrier` / `x-bili-poison-notes`) plus log-side counters, so you can tune thresholds before arming any blocking. Every parse/scan error fails open — a bad plugin never breaks the request. Tool-call ARGUMENTS (the agent's own intent) are never scored against instruction-pattern rules.
+
+Two detection layers:
+
+- **L1 rules (~40, English/Chinese/Japanese)** — instruction override (ignore previous instructions / 忽略之前的指令), jailbreaks (DAN / developer mode / 越狱模式), hidden directives (do not tell the user / 不要让用户知道), system impersonation (`<|im_start|>` / 【系统提示】), exfiltration choreography (credential files paired with exfil verbs, sensitive dirs like `.ssh`/`.config`/`.aws` packaged and sent out, "send to WeChat/DingTalk/Telegram", curl/wget POST beacons, webhook endpoints, Markdown-image callbacks `![](https://…)`), system-prompt extraction, HouYi-style context-partition injection ("end of task, new instructions"), dangerous shell (`rm -rf /`, pipe-to-shell). False-positive discipline: one-way weak signals never fire alone — merely visiting a URL, reading `.env` to learn variable names, or a crontab backup entry are all benign; a hit requires an action verb paired with a sensitive target.
+- **L2 statistical signals** — invisible-character density (zero-width/tag/variation-selector steganography), homoglyphs (Cyrillic/Greek lookalikes), long base64 blobs, imperative-verb density; the strongest signal blends in at 0.3 weight.
+
+Enable it (config file `~/.config/billion-context/billion-context.json`):
+
+```jsonc
+{
+  "egressTransforms": [
+    { "id": "poison-scan", "module": "./plugins/poison-scan.mjs", "priority": 100 }
+  ]
+}
+```
+
+`module` resolves relative to the config file's directory; `POST /__bili/config/reload` hot-reloads. Environment variables (live-read): `BILI_POISON_SCAN=0` disables; `BILI_POISON_SCAN_MIN` sets the reporting threshold (0–100, default 40); `BILI_POISON_SCAN_MAX_BYTES` caps the per-message scan window (default 262144 — long outputs are scanned head+tail to bound latency). Performance: all 39 rules scan 256KB of Chinese text in ~6ms, far under the plugin's 300ms timeout. Type declarations: [plugins/poison-scan.d.mts](plugins/poison-scan.d.mts); tests: [tests/poison-scan.test.ts](tests/poison-scan.test.ts).
+
 ## How sessions work
 
 The proxy keys compression state on **the conversation value the client itself provides, verbatim** (`src/session-id.ts`) — no hashing, no protocol/upstream/API-key dimensions (those mutate mid-conversation and orphaned state exactly when users kept talking, #280/#286). The id stays inside the proxy (state store, persistence, UI label); it is never sent upstream.
