@@ -132,21 +132,6 @@ const MINIMAL_BODY_KEYS_BY_WIRE: Record<WireFormat, readonly string[]> = {
 /** Back-compat export (the openai key list — the v1 shape). */
 export const MINIMAL_BODY_KEYS = MINIMAL_BODY_KEYS_BY_WIRE.openai;
 
-/** The wire roles an entry may carry (mirrors the server's
- *  ENV_LANE_ROLES, client-side, so a mis-paired entry bails before send). */
-const LANE_ENTRY_ROLES: Record<WireFormat, readonly string[]> = {
-    openai: ["user", "assistant", "tool"],
-    anthropic: ["user", "assistant"],
-    google: ["user", "model"],
-    // system/developer deliberately ABSENT (mirrors the server's
-    // assertLaneWireEntry, envelope.ts:294): entries are conversation rows
-    // on EVERY lane — a system/developer entry 400s as malformed. The
-    // responses host normalizes a leading system run into `instructions`
-    // (the wire's native carrier) before calling; if one still rides the
-    // entries we refuse to stamp rather than ship a guaranteed 400.
-    responses: ["user", "assistant"],
-};
-
 /** The leading system/developer block as plain text (string content, or a
  *  pure-text parts array). undefined = no system block. "" = an exotic
  *  system (tool-bearing etc.) the minimal body can't carry — the caller
@@ -244,13 +229,14 @@ export function zipWireEntries(
     }
     const wire_ = (messages as Record<string, unknown>[]).slice(lead);
     if (wire_.length === 0 || ids.length !== wire_.length) return undefined;
-    const roles = LANE_ENTRY_ROLES[wire];
-    for (let i = 0; i < wire_.length; i++) {
-        const m = wire_[i];
-        const role = m !== null && typeof m === "object" && !Array.isArray(m) ? (m as Record<string, unknown>)["role"] : undefined;
-        // responses items carry `role` too; google contents `role` user|model.
-        if (role !== undefined && !roles.includes(role as string)) return undefined;
-    }
+    // JUST SEND: no role proof — the entries pair positionally with the wire
+    // and go out verbatim; whether the wire can carry a role is the SERVER's
+    // call (owner principle 2026-12-11: the client never guesses, never
+    // proves, never falls back).
+    // §14 (docs/egress-plane.md:232): an EMPTY id rides the envelope as "" — the
+    // server records it under its dispatched rid (row.msgid === ""), so a message
+    // the host never gave an id to (opencode V2 tool-result) no longer bails the
+    // whole turn. JUST SEND: the client never mints, rehashes, or falls back.
     return wire_.map((msg, i) => ({ id: ids[i] as string, msg }));
 }
 
@@ -300,9 +286,25 @@ export interface EnvelopeAttach {
     readonly client: EnvelopeClientState;
 }
 
-export function createEnvelopeAttach(): EnvelopeAttach {
+/** Host-owned persistence of the ack boundary (2026-12-15 create fence): a host
+ *  that restarts its process per turn (dsh one-shot `dsh headless --session-id`)
+ *  must restore the last-acked boundary or its next request shapes a `create`,
+ *  which the fence rejects on a live ledger (session spent). The SDK stays
+ *  storage-agnostic — the host supplies load/save (file, DB, ...). Absent this
+ *  the state is purely in-memory (a long-lived host that never restarts needs
+ *  nothing); a host that restarts and passes nothing spends its session on the
+ *  first post-restart turn (the fence's designed consequence). */
+export interface EnvelopePersist {
+    load(sid: string): { base: number; count: number } | undefined;
+    save(sid: string, boundary: { base: number; count: number }): void;
+}
+
+export function createEnvelopeAttach(persist?: EnvelopePersist): EnvelopeAttach {
     const client = new EnvelopeClientState();
     let lastBail = "";
+    /** sids already seeded from `persist` this process — a live ack always wins,
+     *  so this only skips the (cheap) re-read after the first hydrate. */
+    const hydrated = new Set<string>();
     return {
         get lastBail() { return lastBail; },
         client,
@@ -335,17 +337,17 @@ export function createEnvelopeAttach(): EnvelopeAttach {
                 lastBail = `entries unavailable on wire ${wire} (host id seam bail — pairing not provable or no session entries)`;
                 return undefined;
             }
-            // Client-side role sanity: an entry the wire cannot carry means
-            // the host pairing is off — degrade, never ship it (the server
-            // would 400 malformed and the session would loop loudly).
-            const roles = LANE_ENTRY_ROLES[wire];
-            for (let i = 0; i < entries.length; i++) {
-                const m = entries[i]!.msg;
-                const role = m !== null && typeof m === "object" && !Array.isArray(m) ? (m as Record<string, unknown>)["role"] : undefined;
-                if (role !== undefined && !roles.includes(role as string)) {
-                    lastBail = `entry ${i} carries role "${String(role)}" — wire ${wire} cannot carry it (host pairing bail)`;
-                    return undefined;
-                }
+            // JUST SEND (owner principle 2026-12-11 / AGENTS.md principle 0):
+            // no client-side role check here either. Whether a wire can carry an
+            // entry's role is the SERVER's call — assertLaneWireEntry rejects a
+            // malformed entry (visible 400 by the 2026-12-04 ruling). The client
+            // never pre-judges a server 400.
+            // Seed the boundary from host persistence ONCE per sid, before
+            // shaping (2026-12-15 fence: a restarted per-turn process must
+            // append from its restored boundary, not fall back to create).
+            if (persist !== undefined && !hydrated.has(sid)) {
+                hydrated.add(sid);
+                client.hydrate(sid, persist.load(sid));
             }
             const env = client.shape(sid, entries);
             if (env === undefined) {
@@ -384,6 +386,15 @@ export function createEnvelopeAttach(): EnvelopeAttach {
                 }
             }
             client.noteResponse(sid, status, rec);
+            // Persist the boundary so a restarted per-turn process (dsh) resumes
+            // with an append instead of a fenced create. Only a LIVE boundary is
+            // saved; a fault that dropped it leaves the last good file — a
+            // re-hydrate then re-tries the append and a dead anchor faults
+            // visibly (reanchor), never silently.
+            if (persist !== undefined) {
+                const b = client.boundary(sid);
+                if (b !== undefined) persist.save(sid, b);
+            }
         },
     };
 }
